@@ -49,6 +49,10 @@ jobs:
           export ASSET_MANAGEMENT_IMAGE="ghcr.io/angrygabbar/sourcepoint-asset-management-system:${IMAGE_TAG}"
           export DOCKER_CONFIG="$(mktemp -d "${RUNNER_TEMP:-/tmp}/asset-docker-config.XXXXXX")"
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
+          if [[ -d "${HOME}/.docker/cli-plugins" ]]; then
+            ln -s "${HOME}/.docker/cli-plugins" "${DOCKER_CONFIG}/cli-plugins"
+          fi
+          docker compose version >/dev/null
 
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin
 
