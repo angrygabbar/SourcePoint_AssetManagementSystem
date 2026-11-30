@@ -11,6 +11,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app.api import router
 from app.config import get_settings
+from app.procurement import router as procurement_router
 
 settings = get_settings()
 logging.basicConfig(
@@ -22,7 +23,7 @@ logger = logging.getLogger("asset_management")
 app = FastAPI(
     title=settings.app_name,
     version="1.0.0",
-    description="Independent SourcePoint asset inventory, lifecycle, assignment, and maintenance API.",
+    description="Independent SourcePoint asset inventory, lifecycle, custody, maintenance, and procurement API.",
     docs_url="/docs" if settings.environment != "production" else None,
     redoc_url=None,
 )
@@ -83,3 +84,4 @@ def public_console(token: str):
 
 
 app.include_router(router)
+app.include_router(procurement_router)

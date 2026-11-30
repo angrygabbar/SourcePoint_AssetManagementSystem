@@ -39,7 +39,7 @@ This repository has separate workflows for CI, image publishing, production depl
 
 The deployment workflow needs `packages: read` to pull the GHCR image; the publish workflow uses the repository-scoped `GITHUB_TOKEN` with `packages: write`. Keep the package linked to this repository or explicitly grant this repository read access. Do not run pull-request workflows on the Mac mini runner: use GitHub-hosted runners for code from pull requests, and reserve the Mac mini runner for trusted deployment/operations workflows.
 
-Production deployment is intentionally manual until the runner, environment protection, database backup, and network are configured. To roll back the application image, dispatch the deployment workflow again using the previous `sha-...` tag. Database migrations should remain backward-compatible; restoring database data is a separate recovery operation.
+Production deployment remains manual through `deploy-production.yml`. Before applying a migration, the workflow writes a compressed PostgreSQL backup under `$HOME/.config/sourcepoint/backups/asset-management`. To roll back the application image, dispatch the deployment workflow again using the previous `sha-...` tag. Database migrations should remain backward-compatible; restoring database data is a separate recovery operation.
 
 ## Connect it to SourcePoint
 
@@ -109,6 +109,13 @@ Private endpoints require the SourcePoint SSO bearer token. The SourcePoint gate
 | Audit | `GET /api/v1/assets/{public_id}/history`, `/assignments` | Review lifecycle events and assignment history |
 | Archive | `DELETE /api/v1/assets/{public_id}` | Soft delete; the row and history remain in the database |
 | Public document | `GET /api/v1/public/assets/{share_token}`, `POST .../{share_token}/accept` | View a token-scoped handover/sale document and record sale terms acceptance |
+| Procurement vendors | `GET/POST /api/v1/vendors`, `PATCH /api/v1/vendors/{id}` | Create, list, update, and deactivate tenant-scoped vendors |
+| Purchase requests | `GET/POST /api/v1/purchase-requests`, `GET /api/v1/purchase-requests/{id}` | Create equipment requests with a business case, item lines, currency, and ordered approvers |
+| Request workflow | `POST /api/v1/purchase-requests/{id}/submit`, `/decision`, `/cancel` | Submit, approve/reject sequentially, or cancel with audit history; requesters cannot approve themselves |
+| Purchase orders | `GET /api/v1/purchase-orders`, `GET /api/v1/purchase-orders/{id}`, `POST /api/v1/purchase-requests/{id}/issue-order` | Issue one vendor order only after final approval, with vendor details snapshotted onto the order |
+| Receiving | `POST /api/v1/purchase-orders/{id}/receive` | Receive full or partial quantities; send an `Idempotency-Key`; each received unit becomes an In Storage asset linked to its order and receipt |
+
+The procurement console searches active SourcePoint administrator accounts for approval-chain selection. The service still uses its admin-only SSO policy and does not revalidate a synchronized user directory. Receiving serial numbers are normalized and protected against duplicates, including concurrent receipt and manual registration; migration `0002_enterprise_procurement` reserves existing serials without changing legacy asset rows. Historic procurement documents and invoices from the monolith are not imported by this migration. See [ENTERPRISE_ROADMAP.md](ENTERPRISE_ROADMAP.md) for the remaining enterprise scope.
 
 Assets have service-owned integer IDs plus stable UUID public IDs. `If-Match: <version>` protects update requests against stale edits. Database optimistic locking also returns `409` on concurrent changes. Lifecycle and maintenance changes are audited. Maintenance records remember whether the asset was active or in storage before repair, so closing the last open work order restores its prior lifecycle state. Assignment, sale terms, cancellation, and delivery receipt messages are committed to the transactional outbox with the asset update.
 

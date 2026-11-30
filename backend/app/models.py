@@ -108,6 +108,18 @@ class Asset(Base):
     __mapper_args__ = {"version_id_col": version}
 
 
+class AssetSerialRegistry(Base):
+    __tablename__ = "asset_serial_registry"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "serial_number", name="uq_asset_serial_registry_tenant_serial"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"), nullable=False, unique=True)
+    serial_number: Mapped[str] = mapped_column(String(200), nullable=False)
+
+
 class AssignmentHistory(Base):
     __tablename__ = "asset_assignments"
     __table_args__ = (Index("ix_asset_assignments_asset_current", "asset_id", "returned_at"),)
