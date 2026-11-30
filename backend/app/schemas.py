@@ -43,10 +43,15 @@ class AssetFields(BaseModel):
     is_sensitive: bool = False
     custom_fields: dict[str, Any] = Field(default_factory=dict)
 
-    @field_validator("asset_code", "name", "asset_type", "category", "serial_number", "brand", "model_number", mode="before")
+    @field_validator("asset_code", "name", "asset_type", "category", "brand", "model_number", mode="before")
     @classmethod
     def strip_text(cls, value: Any) -> Any:
         return value.strip() if isinstance(value, str) else value
+
+    @field_validator("serial_number", mode="before")
+    @classmethod
+    def normalize_serial_number(cls, value: Any) -> Any:
+        return (value.strip().upper() or None) if isinstance(value, str) else value
 
     @field_validator("currency", mode="before")
     @classmethod

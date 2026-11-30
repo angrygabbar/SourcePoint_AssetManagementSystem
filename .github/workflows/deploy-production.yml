@@ -59,6 +59,12 @@ jobs:
           compose=(docker compose --project-name sourcepoint-asset-management --env-file "$deploy_env_file" -f compose.yaml -f compose.sourcepoint.yaml)
           "${compose[@]}" config --quiet
           "${compose[@]}" pull asset-migrate asset-api asset-worker
+
+          backup_dir="${HOME}/.config/sourcepoint/backups/asset-management"
+          ASSET_MANAGEMENT_ENV_FILE="$deploy_env_file" \
+            ASSET_MANAGEMENT_BACKUP_DIR="$backup_dir" \
+            ./scripts/backup.sh
+
           "${compose[@]}" up -d --no-build asset-db asset-migrate asset-api asset-worker
 
           for attempt in $(seq 1 24); do

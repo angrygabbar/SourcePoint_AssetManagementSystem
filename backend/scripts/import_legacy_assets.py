@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.config import get_settings  # noqa: E402
-from app.models import Asset, AssetEvent, AssignmentHistory  # noqa: E402
+from app.models import Asset, AssetEvent, AssetSerialRegistry, AssignmentHistory  # noqa: E402
 
 
 def normalize_url(url: str) -> str:
@@ -79,6 +79,11 @@ def main() -> int:
             existing_codes = set(target_session.scalars(
                 select(Asset.asset_code).where(Asset.tenant_id == tenant_id)
             ).all())
+            existing_serials = {
+                serial.strip().upper() for serial in target_session.scalars(
+                    select(Asset.serial_number).where(Asset.tenant_id == tenant_id, Asset.serial_number.is_not(None))
+                ).all() if serial and serial.strip()
+            }
             query = text(
                 "SELECT a.*" + selected_identity + " FROM asset AS a" + user_join + " ORDER BY a.id"
             )
@@ -108,6 +113,14 @@ def main() -> int:
                 asset = Asset(**values)
                 target_session.add(asset)
                 target_session.flush()
+                normalized_serial = asset.serial_number.strip().upper() if asset.serial_number else ""
+                if normalized_serial and normalized_serial not in existing_serials:
+                    target_session.add(AssetSerialRegistry(
+                        tenant_id=tenant_id,
+                        asset_id=asset.id,
+                        serial_number=normalized_serial,
+                    ))
+                    existing_serials.add(normalized_serial)
                 target_session.add(AssetEvent(
                     asset_id=asset.id,
                     event_type="asset.legacy_imported",

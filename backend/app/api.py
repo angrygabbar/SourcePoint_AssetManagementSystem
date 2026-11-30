@@ -13,7 +13,7 @@ from app.audit import enqueue_event, record_event
 from app.auth import AdminPrincipal, Principal
 from app.config import get_settings
 from app.database import get_db
-from app.models import Asset, AssetEvent, AssignmentHistory, MaintenanceWorkOrder, OutboxEvent
+from app.models import Asset, AssetEvent, AssetSerialRegistry, AssignmentHistory, MaintenanceWorkOrder, OutboxEvent
 from app.policies import DEFAULT_TERMS_AND_CONDITIONS
 from app.schemas import (
     AcceptTermsRequest,
@@ -191,9 +191,16 @@ def create_asset(payload: AssetCreate, principal: AdminPrincipal, db: Session = 
     data["asset_code"] = data.get("asset_code") or _asset_code()
     if not data.get("terms_and_conditions"):
         data["terms_and_conditions"] = DEFAULT_TERMS_AND_CONDITIONS
+    if data.get("serial_number") and db.scalar(select(Asset.id).where(
+        Asset.tenant_id == get_settings().tenant_id,
+        func.upper(Asset.serial_number) == data["serial_number"],
+    )):
+        raise HTTPException(status_code=409, detail="An asset with this serial number is already registered.")
     asset = Asset(tenant_id=get_settings().tenant_id, **data)
     db.add(asset)
     db.flush()
+    if asset.serial_number:
+        db.add(AssetSerialRegistry(tenant_id=asset.tenant_id, asset_id=asset.id, serial_number=asset.serial_number))
     record_event(db, asset, principal, "asset.created", "Asset added to inventory.", {"asset_code": asset.asset_code})
     db.commit()
     db.refresh(asset)
@@ -236,6 +243,13 @@ def update_asset(
         raise HTTPException(status_code=422, detail="A buyer email is required for a sold asset.")
     if "condition" in changes and changes["condition"] not in ASSET_CONDITIONS:
         raise HTTPException(status_code=422, detail="Unsupported asset condition.")
+    if "serial_number" in changes and changes["serial_number"] != asset.serial_number:
+        if changes["serial_number"] and db.scalar(select(Asset.id).where(
+            Asset.tenant_id == asset.tenant_id,
+            func.upper(Asset.serial_number) == changes["serial_number"],
+            Asset.id != asset.id,
+        )):
+            raise HTTPException(status_code=409, detail="An asset with this serial number is already registered.")
     sensitive_sale_fields = {
         "name", "asset_type", "serial_number", "brand", "model_number", "condition",
         "processor", "ram", "storage_spec", "display", "graphics", "operating_system",
@@ -246,6 +260,15 @@ def update_asset(
     actual_changes = {key for key in changes if before[key] != changes[key]}
     for key, value in changes.items():
         setattr(asset, key, value)
+    if "serial_number" in changes and changes["serial_number"] != before.get("serial_number"):
+        registry = db.scalar(select(AssetSerialRegistry).where(AssetSerialRegistry.asset_id == asset.id).with_for_update())
+        if asset.serial_number:
+            if registry is None:
+                db.add(AssetSerialRegistry(tenant_id=asset.tenant_id, asset_id=asset.id, serial_number=asset.serial_number))
+            else:
+                registry.serial_number = asset.serial_number
+        elif registry is not None:
+            db.delete(registry)
     if "sold_to_email" in changes and asset.sold_to_email:
         asset.sold_to_email = asset.sold_to_email.strip().lower()
     if asset.asset_action == "sold" and sensitive_sale_fields.intersection(actual_changes):
