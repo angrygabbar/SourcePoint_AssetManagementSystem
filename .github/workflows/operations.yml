@@ -39,7 +39,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          deploy_env_file="/etc/sourcepoint/asset-management.env"
+          deploy_env_file="${HOME}/.config/sourcepoint/asset-management.env"
           if [[ ! -r "$deploy_env_file" ]]; then
             echo "Missing readable deployment config: $deploy_env_file" >&2
             exit 2

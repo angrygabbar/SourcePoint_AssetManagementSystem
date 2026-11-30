@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 import logging
 import smtplib
 import ssl
@@ -10,6 +11,8 @@ import time
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from urllib.parse import quote
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -23,9 +26,45 @@ logger = logging.getLogger("asset_outbox")
 settings = get_settings()
 
 
+def send_brevo_email(recipient: str, subject: str, text_body: str, html_body: str) -> None:
+    api_key = settings.brevo_api_key.get_secret_value()
+    if not api_key:
+        raise RuntimeError("Configure SMTP_HOST or BREVO_API_KEY to send asset notifications.")
+    if not settings.smtp_from_email:
+        raise RuntimeError("SMTP_FROM_EMAIL must be set to a verified Brevo sender.")
+    payload = {
+        "sender": {"email": settings.smtp_from_email, "name": settings.smtp_from_name},
+        "to": [{"email": recipient}],
+        "subject": subject,
+        "textContent": text_body,
+        "htmlContent": html_body,
+        "tags": ["sourcepoint-asset-management"],
+    }
+    request = Request(
+        "https://api.brevo.com/v3/smtp/email",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "accept": "application/json",
+            "api-key": api_key,
+            "content-type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=20) as response:
+            if response.status != 201:
+                raise RuntimeError(f"Brevo returned an unexpected status {response.status}.")
+    except HTTPError as exc:
+        detail = exc.read(1000).decode("utf-8", errors="replace")
+        raise RuntimeError(f"Brevo rejected the asset notification ({exc.code}): {detail}") from exc
+
+
 def send_email(recipient: str, subject: str, text_body: str, html_body: str, message_id: str) -> None:
-    if not settings.smtp_host or not settings.smtp_from_email:
-        raise RuntimeError("SMTP_HOST and SMTP_FROM_EMAIL must be configured to send asset notifications.")
+    if not settings.smtp_from_email:
+        raise RuntimeError("SMTP_FROM_EMAIL must be configured to send asset notifications.")
+    if not settings.smtp_host:
+        send_brevo_email(recipient, subject, text_body, html_body)
+        return
     message = EmailMessage()
     message["From"] = settings.smtp_from_email
     message["To"] = recipient

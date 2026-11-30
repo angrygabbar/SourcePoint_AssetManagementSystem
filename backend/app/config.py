@@ -21,7 +21,9 @@ class Settings(BaseSettings):
     smtp_username: str = ""
     smtp_password: SecretStr = Field(default=SecretStr(""))
     smtp_from_email: str = ""
+    smtp_from_name: str = "Source Point"
     smtp_use_tls: bool = True
+    brevo_api_key: SecretStr = Field(default=SecretStr(""))
     public_base_url: str = ""
     outbox_poll_seconds: int = 3
 

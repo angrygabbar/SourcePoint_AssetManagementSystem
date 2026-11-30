@@ -40,7 +40,7 @@ jobs:
             exit 2
           fi
 
-          deploy_env_file="/etc/sourcepoint/asset-management.env"
+          deploy_env_file="${HOME}/.config/sourcepoint/asset-management.env"
           if [[ ! -r "$deploy_env_file" || ! -w "$deploy_env_file" ]]; then
             echo "Missing readable/writable deployment config: $deploy_env_file" >&2
             exit 2

@@ -7,7 +7,7 @@ The old `/admin/assets` screens and `asset` table remain available during the mi
 ## Run it independently
 
 1. Copy `.env.example` to `.env`. Set a unique database password and a random SSO secret of at least 32 characters. Use the same SSO secret in the SourcePoint root `.env`.
-2. Set the SMTP fields and `ASSET_MANAGEMENT_PUBLIC_BASE_URL` if assignment, buyer terms, and receipt emails should be sent. The public URL should use the SourcePoint hostname that will serve `/asset-management-share/<token>`.
+2. Set the SMTP fields or `ASSET_MANAGEMENT_BREVO_API_KEY`, a verified sender address, and `ASSET_MANAGEMENT_PUBLIC_BASE_URL` if assignment, buyer terms, and receipt emails should be sent. The public URL should use the SourcePoint hostname that will serve `/asset-management-share/<token>`.
 3. Start the service from this directory:
 
    ```sh
@@ -18,7 +18,7 @@ The old `/admin/assets` screens and `asset` table remain available during the mi
 
 The `asset_management_db` named volume is separate from SourcePoint's Postgres volume. The API container runs as an unprivileged user. The worker dispatches email events from a PostgreSQL outbox and retries temporary delivery failures with backoff.
 
-Create a compressed database backup with `ASSET_MANAGEMENT_ENV_FILE=/etc/sourcepoint/asset-management.env ASSET_MANAGEMENT_BACKUP_DIR=/path/to/protected/backups ./scripts/backup.sh`. Keep the backup directory outside this repository and copy backups to a second protected location. Schedule the script from the Mac Mini's host scheduler after verifying Docker is running.
+Create a compressed database backup with `ASSET_MANAGEMENT_ENV_FILE="$HOME/.config/sourcepoint/asset-management.env" ASSET_MANAGEMENT_BACKUP_DIR=/path/to/protected/backups ./scripts/backup.sh`. Keep the backup directory outside this repository and copy backups to a second protected location. Schedule the script from the Mac Mini's host scheduler after verifying Docker is running.
 
 ## GitHub Actions and Mac mini deployment
 
@@ -33,7 +33,7 @@ This repository has separate workflows for CI, image publishing, production depl
 
 1. Protect `main` so production code changes go through pull requests and the `Validate service and container` check passes. In repository settings, create a `production` environment. Restrict deployments to `main` or release tags and add a required reviewer if that control is available on your GitHub plan.
 2. On the Mac mini, install and run a GitHub Actions self-hosted runner with the custom label `sourcepoint-deploy`. Give only this repository access to it. Install Docker and the Compose plugin, and ensure the Docker daemon is available to the runner account.
-3. Create `/etc/sourcepoint/asset-management.env` from `.env.example`; replace every placeholder, set the actual SourcePoint Docker network, and make the file readable and writable only by the runner account (`chmod 600`). Keep this file off Git and out of workflow logs.
+3. Create `$HOME/.config/sourcepoint/asset-management.env` from `.env.example`; replace every placeholder, set the actual SourcePoint Docker network, and make the file readable and writable only by the runner account (`chmod 600`). Keep this file off Git and out of workflow logs.
 4. Ensure the SourcePoint container and asset service share the configured Docker network. The API stays host-bound to loopback; the SourcePoint gateway reaches it over that private network.
 5. Push this repository's `main` branch. CI runs and the image workflow publishes a GHCR package. Start `deploy-production.yml` with a generated `sha-...` tag for the first deployment.
 
