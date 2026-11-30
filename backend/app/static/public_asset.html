@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>SourcePoint · Asset document</title>
+<style>
+:root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1c2c34;background:#f3f6f6;font-synthesis:none}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px}.card{width:min(720px,100%);background:#fff;border:1px solid #e2e9ea;border-radius:16px;box-shadow:0 20px 60px #17364013;overflow:hidden}.top{height:8px;background:linear-gradient(90deg,#0a797c,#44a18e)}.body{padding:34px 38px}.mark{display:flex;align-items:center;gap:10px;color:#236366;font-size:12px;font-weight:700}.icon{width:32px;height:32px;border-radius:10px;background:#e7f3f1;display:grid;place-items:center;color:#137b7d}.eyebrow{margin:30px 0 7px;color:#138181;font-size:10px;font-weight:750;letter-spacing:.13em;text-transform:uppercase}h1{margin:0;color:#172830;font-size:27px;letter-spacing:-.035em}.subtitle{color:#75858b;font-size:13px;margin:8px 0 25px}.badge{display:inline-block;padding:6px 9px;border-radius:20px;background:#edf5f3;color:#247978;font-size:10px;font-weight:700}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:17px 0 25px}.item{border:1px solid #e8edef;border-radius:9px;padding:13px}.item label{display:block;text-transform:uppercase;letter-spacing:.08em;font-size:9px;color:#91a0a4;margin-bottom:6px}.item strong{display:block;color:#35464c;font-size:12px;font-weight:650;overflow-wrap:anywhere}.terms{border:1px solid #e6ecee;background:#fafcfc;padding:16px;border-radius:9px;color:#66767c;font-size:11px;line-height:1.7;white-space:pre-wrap;max-height:250px;overflow:auto}.accept{display:flex;gap:10px;align-items:flex-start;margin:16px 0;color:#45555b;font-size:11px;line-height:1.5}.accept input{margin-top:2px;accent-color:#118183}.btn{border:0;border-radius:8px;background:#087d80;color:#fff;padding:12px 16px;font-size:12px;font-weight:700;cursor:pointer}.btn:disabled{opacity:.45;cursor:not-allowed}.message{font-size:11px;margin-top:11px;color:#67767b}.message.error{color:#a34239}.foot{padding:15px 38px;border-top:1px solid #edf0f1;color:#9aa5a8;font-size:10px}@media(max-width:600px){.body{padding:25px 20px}.foot{padding:14px 20px}.grid{grid-template-columns:1fr 1fr}h1{font-size:23px}}
+</style></head><body>
+<main class="card"><div class="top"></div><div class="body"><div class="mark"><span class="icon">SP</span>SourcePoint&nbsp;·&nbsp;Asset record</div><p class="eyebrow">Asset handover document</p><h1 id="name">Loading asset…</h1><p class="subtitle" id="code"></p><div id="content"></div><div id="feedback" class="message"></div></div><div class="foot">This secure link is intended for the named recipient. Contact SourcePoint if you believe you received it by mistake.</div></main>
+<script>
+const path=location.pathname.split('/').filter(Boolean);
+const token=decodeURIComponent(path[path.length-1]||'');
+const base='/asset-management-public-api/api/v1/public/assets/';
+const $=id=>document.getElementById(id);
+function esc(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function date(value){return value?new Date(value+'T00:00:00').toLocaleDateString('en-IN',{day:'2-digit',month:'long',year:'numeric'}):'—'}
+function dateTime(value){return value?new Date(value).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}):'—'}
+function money(value,currency){return value==null?'—':new Intl.NumberFormat('en-IN',{style:'currency',currency:currency||'INR',maximumFractionDigits:2}).format(Number(value))}
+function item(label,value){return `<div class="item"><label>${esc(label)}</label><strong>${esc(value||'—')}</strong></div>`}
+async function load(){
+  try{
+    const response=await fetch(base+encodeURIComponent(token));
+    const asset=await response.json();
+    if(!response.ok)throw Error(asset.detail||'This asset link is unavailable.');
+    $('name').textContent=asset.name;
+    $('code').textContent=`${asset.asset_code} · ${asset.asset_type} · ${asset.status}`;
+    const sale=asset.asset_action==='sold';
+    const identity=sale
+      ? [item('Buyer',asset.sold_to_name||asset.sold_to_email),item('Sold on',date(asset.sold_date)),item('Sale price',money(asset.sale_price,asset.currency)),item('Authorized by',asset.authorized_by_name)]
+      : [item('Assigned to',asset.assigned_to_name),item('Allocated on',date(asset.allocation_date)),item('Authorized by',asset.authorized_by_name),item('Location',asset.location)];
+    const details=[
+      item('Asset type',asset.asset_type),item('Category',asset.category),item('Brand',asset.brand),
+      item('Model',asset.model_number),item('Manufacturer',asset.manufacturer),item('Serial number',asset.serial_number),
+      item('Condition',asset.condition),item('Purchase date',date(asset.purchase_date)),
+      item('Purchase price',money(asset.purchase_price,asset.currency)),item('Warranty expiry',date(asset.warranty_expiry)),
+    ];
+    const specs=[['Processor',asset.processor],['Memory',asset.ram],['Storage',asset.storage_spec],['Display',asset.display],['Graphics',asset.graphics],['Operating system',asset.operating_system],['Battery',asset.battery],['Color',asset.color]].filter(([,value])=>value);
+    $('content').innerHTML=`<span class="badge">${sale?'Sale document':'Assignment document'}</span><div class="grid">${identity.join('')}${details.join('')}</div>${specs.length?`<h2 class="eyebrow">Hardware specifications</h2><div class="grid">${specs.map(([label,value])=>item(label,value)).join('')}</div>`:''}${asset.notes?`<h2 class="eyebrow">Notes</h2><div class="terms">${esc(asset.notes)}</div>`:''}<h2 class="eyebrow">Terms and conditions</h2><div class="terms">${esc(asset.terms_and_conditions||'No additional terms were attached to this asset.')}</div>${sale?(asset.sale_terms_accepted_at?`<p class="accept">Terms accepted ${dateTime(asset.sale_terms_accepted_at)}.${asset.delivery_receipt_sent_at?` Delivery receipt sent ${dateTime(asset.delivery_receipt_sent_at)}.`:' Delivery receipt is queued.'}</p>`:`<label class="accept"><input id="accept" type="checkbox"><span>I confirm that I reviewed the asset details, sale price and terms, and accept this sale.</span></label><button class="btn" id="submit">Accept terms</button>`):''}`;
+    if(sale&&!asset.sale_terms_accepted_at)$('submit').onclick=accept;
+  }catch(error){
+    $('name').textContent='Asset link unavailable';
+    $('code').textContent='This link may have expired or been cancelled.';
+    $('feedback').className='message error';
+    $('feedback').textContent=error.message;
+  }
+}
+async function accept(){
+  if(!$('accept').checked){$('feedback').className='message error';$('feedback').textContent='Please confirm acceptance of the terms.';return}
+  const button=$('submit');button.disabled=true;
+  try{
+    const response=await fetch(base+encodeURIComponent(token)+'/accept',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accept_terms:true})});
+    const data=await response.json();
+    if(!response.ok)throw Error(data.detail||'Could not record acceptance.');
+    $('feedback').className='message';
+    $('feedback').textContent='Your acceptance is recorded. A delivery receipt will be sent to the email address on file.';
+    await load();
+  }catch(error){button.disabled=false;$('feedback').className='message error';$('feedback').textContent=error.message}
+}
+load();
+</script></body></html>

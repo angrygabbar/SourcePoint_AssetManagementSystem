@@ -1,0 +1,36 @@
+name: Asset Management CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asset-management-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate service and container
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Check Python syntax
+        run: python -m compileall -q backend/app backend/scripts
+
+      - name: Validate standalone Compose configuration
+        run: docker compose --env-file .env.example -f compose.yaml config --quiet
+
+      - name: Validate SourcePoint network overlay
+        run: docker compose --env-file .env.example -f compose.yaml -f compose.sourcepoint.yaml config --quiet
+
+      - name: Build container on pull requests
+        if: github.event_name == 'pull_request'
+        run: docker build --pull --file backend/Dockerfile --tag sourcepoint-asset-management:ci .

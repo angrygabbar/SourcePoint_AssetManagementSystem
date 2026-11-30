@@ -1,0 +1,96 @@
+name: Deploy Asset Management to production
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Published GHCR tag, for example sha-abc1234 or v1.0.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: sourcepoint-asset-management-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy selected image to Mac mini
+    runs-on: [self-hosted, sourcepoint-deploy]
+    environment: production
+    timeout-minutes: 30
+    env:
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      GHCR_USERNAME: ${{ github.actor }}
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check out deployment configuration
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Pull, migrate, deploy, and check readiness
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          if [[ ! "$IMAGE_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]; then
+            echo "Invalid image tag. Use a published sha-* or version tag." >&2
+            exit 2
+          fi
+
+          deploy_env_file="/etc/sourcepoint/asset-management.env"
+          if [[ ! -r "$deploy_env_file" || ! -w "$deploy_env_file" ]]; then
+            echo "Missing readable/writable deployment config: $deploy_env_file" >&2
+            exit 2
+          fi
+
+          export ASSET_MANAGEMENT_IMAGE="ghcr.io/angrygabbar/sourcepoint-asset-management-system:${IMAGE_TAG}"
+          export DOCKER_CONFIG="$(mktemp -d "${RUNNER_TEMP:-/tmp}/asset-docker-config.XXXXXX")"
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
+
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin
+
+          compose=(docker compose --project-name sourcepoint-asset-management --env-file "$deploy_env_file" -f compose.yaml -f compose.sourcepoint.yaml)
+          "${compose[@]}" config --quiet
+          "${compose[@]}" pull asset-migrate asset-api asset-worker
+          "${compose[@]}" up -d --no-build asset-db asset-migrate asset-api asset-worker
+
+          for attempt in $(seq 1 24); do
+            if "${compose[@]}" exec -T asset-api python -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/ready", timeout=4)' >/dev/null 2>&1; then
+              python3 - "$deploy_env_file" "$ASSET_MANAGEMENT_IMAGE" <<'PY'
+          from pathlib import Path
+          import os
+          import sys
+          import tempfile
+
+          env_path = Path(sys.argv[1])
+          image = sys.argv[2]
+          lines = env_path.read_text().splitlines()
+          updated = []
+          found = False
+          for line in lines:
+              if line.startswith("ASSET_MANAGEMENT_IMAGE="):
+                  updated.append(f"ASSET_MANAGEMENT_IMAGE={image}")
+                  found = True
+              else:
+                  updated.append(line)
+          if not found:
+              updated.append(f"ASSET_MANAGEMENT_IMAGE={image}")
+          fd, temp_name = tempfile.mkstemp(dir=env_path.parent, prefix=".asset-env-")
+          with os.fdopen(fd, "w") as temp_file:
+              temp_file.write("\n".join(updated) + "\n")
+          os.chmod(temp_name, 0o600)
+          os.replace(temp_name, env_path)
+          PY
+              echo "Asset Management is ready on image ${IMAGE_TAG}."
+              exit 0
+            fi
+            sleep 5
+          done
+
+          "${compose[@]}" ps >&2
+          "${compose[@]}" logs --no-color --tail=100 asset-migrate asset-api asset-worker >&2
+          echo "Asset Management did not become ready." >&2
+          exit 1

@@ -1,0 +1,88 @@
+name: Asset Management operations
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Choose a service operation
+        required: true
+        type: choice
+        options:
+          - status
+          - start
+          - stop
+          - restart
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: sourcepoint-asset-management-production
+  cancel-in-progress: false
+
+jobs:
+  operate:
+    name: Run selected operation on Mac mini
+    runs-on: [self-hosted, sourcepoint-deploy]
+    environment: production
+    timeout-minutes: 15
+    env:
+      SERVICE_ACTION: ${{ inputs.action }}
+      GHCR_USERNAME: ${{ github.actor }}
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check out deployment configuration
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Run operation
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          deploy_env_file="/etc/sourcepoint/asset-management.env"
+          if [[ ! -r "$deploy_env_file" ]]; then
+            echo "Missing readable deployment config: $deploy_env_file" >&2
+            exit 2
+          fi
+
+          export DOCKER_CONFIG="$(mktemp -d "${RUNNER_TEMP:-/tmp}/asset-docker-config.XXXXXX")"
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin
+
+          compose=(docker compose --project-name sourcepoint-asset-management --env-file "$deploy_env_file" -f compose.yaml -f compose.sourcepoint.yaml)
+          "${compose[@]}" config --quiet
+
+          check_ready() {
+            for attempt in $(seq 1 24); do
+              if "${compose[@]}" exec -T asset-api python -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/ready", timeout=4)' >/dev/null 2>&1; then
+                echo "Asset Management is ready."
+                return 0
+              fi
+              sleep 5
+            done
+            "${compose[@]}" ps >&2
+            "${compose[@]}" logs --no-color --tail=100 asset-api >&2
+            echo "Asset Management did not become ready." >&2
+            return 1
+          }
+
+          case "$SERVICE_ACTION" in
+            status)
+              "${compose[@]}" ps
+              ;;
+            start)
+              "${compose[@]}" up -d asset-db asset-migrate asset-api asset-worker
+              check_ready
+              ;;
+            stop)
+              "${compose[@]}" stop asset-api asset-worker
+              ;;
+            restart)
+              "${compose[@]}" restart asset-api asset-worker
+              check_ready
+              ;;
+            *)
+              echo "Unsupported operation." >&2
+              exit 2
+              ;;
+          esac

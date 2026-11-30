@@ -1,0 +1,15 @@
+# Optional overlay: attach only the asset API/console to SourcePoint's existing
+# Docker network. Set SOURCEPOINT_DOCKER_NETWORK to the network name used by the
+# running SourcePoint web container, then point SourcePoint's proxy at asset-api.
+services:
+  asset-api:
+    networks:
+      default: {}
+      sourcepoint-integration:
+        aliases:
+          - asset-api
+
+networks:
+  sourcepoint-integration:
+    external: true
+    name: ${SOURCEPOINT_DOCKER_NETWORK:?Set SOURCEPOINT_DOCKER_NETWORK in .env}

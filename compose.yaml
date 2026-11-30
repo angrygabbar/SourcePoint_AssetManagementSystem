@@ -1,0 +1,85 @@
+name: sourcepoint-asset-management
+
+services:
+  asset-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: asset_management
+      POSTGRES_USER: asset_service
+      POSTGRES_PASSWORD: ${ASSET_MANAGEMENT_DB_PASSWORD:?Set ASSET_MANAGEMENT_DB_PASSWORD in .env}
+    volumes:
+      - asset_management_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U asset_service -d asset_management"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  asset-migrate:
+    image: ${ASSET_MANAGEMENT_IMAGE:-ghcr.io/angrygabbar/sourcepoint-asset-management-system:local}
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["alembic", "-c", "alembic.ini", "upgrade", "head"]
+    environment:
+      DATABASE_URL: ${ASSET_MANAGEMENT_DATABASE_URL:?Set ASSET_MANAGEMENT_DATABASE_URL in .env}
+      ASSET_MANAGEMENT_SSO_SECRET: ${ASSET_MANAGEMENT_SSO_SECRET:?Set ASSET_MANAGEMENT_SSO_SECRET in .env}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+    depends_on:
+      asset-db:
+        condition: service_healthy
+    restart: "no"
+
+  asset-api:
+    image: ${ASSET_MANAGEMENT_IMAGE:-ghcr.io/angrygabbar/sourcepoint-asset-management-system:local}
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${ASSET_MANAGEMENT_DATABASE_URL:?Set ASSET_MANAGEMENT_DATABASE_URL in .env}
+      ASSET_MANAGEMENT_SSO_SECRET: ${ASSET_MANAGEMENT_SSO_SECRET:?Set ASSET_MANAGEMENT_SSO_SECRET in .env}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      TENANT_ID: ${ASSET_MANAGEMENT_TENANT_ID:-sourcepoint}
+      CORS_ORIGINS: ${ASSET_MANAGEMENT_CORS_ORIGINS:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "${ASSET_MANAGEMENT_BIND_HOST:-127.0.0.1}:${ASSET_MANAGEMENT_PORT:-5010}:8000"
+    depends_on:
+      asset-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  asset-worker:
+    image: ${ASSET_MANAGEMENT_IMAGE:-ghcr.io/angrygabbar/sourcepoint-asset-management-system:local}
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["python", "-m", "app.outbox_worker"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${ASSET_MANAGEMENT_DATABASE_URL:?Set ASSET_MANAGEMENT_DATABASE_URL in .env}
+      ASSET_MANAGEMENT_SSO_SECRET: ${ASSET_MANAGEMENT_SSO_SECRET:?Set ASSET_MANAGEMENT_SSO_SECRET in .env}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      TENANT_ID: ${ASSET_MANAGEMENT_TENANT_ID:-sourcepoint}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      SMTP_HOST: ${ASSET_MANAGEMENT_SMTP_HOST:-}
+      SMTP_PORT: ${ASSET_MANAGEMENT_SMTP_PORT:-587}
+      SMTP_USERNAME: ${ASSET_MANAGEMENT_SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${ASSET_MANAGEMENT_SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${ASSET_MANAGEMENT_SMTP_FROM_EMAIL:-}
+      SMTP_USE_TLS: ${ASSET_MANAGEMENT_SMTP_USE_TLS:-true}
+      PUBLIC_BASE_URL: ${ASSET_MANAGEMENT_PUBLIC_BASE_URL:-}
+      OUTBOX_POLL_SECONDS: ${ASSET_MANAGEMENT_OUTBOX_POLL_SECONDS:-3}
+    depends_on:
+      asset-migrate:
+        condition: service_completed_successfully
+
+volumes:
+  asset_management_db:
