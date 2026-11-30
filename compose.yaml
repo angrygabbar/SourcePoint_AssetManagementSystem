@@ -82,6 +82,8 @@ services:
     depends_on:
       asset-migrate:
         condition: service_completed_successfully
+    healthcheck:
+      disable: true
 
 volumes:
   asset_management_db:
