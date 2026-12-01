@@ -46,6 +46,7 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     restart: unless-stopped
+    command: ["newrelic-admin", "run-program", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--proxy-headers"]
     env_file: *newrelic-env-file
     environment:
       <<: *newrelic-environment
