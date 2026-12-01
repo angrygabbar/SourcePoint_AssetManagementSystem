@@ -1,5 +1,14 @@
 name: sourcepoint-asset-management
 
+x-newrelic-environment: &newrelic-environment
+  NEW_RELIC_LOG: stdout
+  NEW_RELIC_LOG_LEVEL: warning
+  NEW_RELIC_DISTRIBUTED_TRACING_ENABLED: "true"
+  NEW_RELIC_APPLICATION_LOGGING_FORWARDING_ENABLED: "false"
+
+x-newrelic-env-file: &newrelic-env-file
+  - ${NEW_RELIC_APM_ENV_FILE:?Set NEW_RELIC_APM_ENV_FILE to the protected New Relic app environment file}
+
 services:
   asset-db:
     image: postgres:16-alpine
@@ -37,7 +46,11 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     restart: unless-stopped
+    command: ["newrelic-admin", "run-program", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--proxy-headers"]
+    env_file: *newrelic-env-file
     environment:
+      <<: *newrelic-environment
+      NEW_RELIC_APP_NAME: SourcePoint-AssetManagement-API
       DATABASE_URL: ${ASSET_MANAGEMENT_DATABASE_URL:?Set ASSET_MANAGEMENT_DATABASE_URL in .env}
       ASSET_MANAGEMENT_SSO_SECRET: ${ASSET_MANAGEMENT_SSO_SECRET:?Set ASSET_MANAGEMENT_SSO_SECRET in .env}
       ENVIRONMENT: ${ENVIRONMENT:-production}
@@ -61,9 +74,12 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    command: ["python", "-m", "app.outbox_worker"]
+    command: ["newrelic-admin","run-program","python","-m","app.outbox_worker"]
     restart: unless-stopped
+    env_file: *newrelic-env-file
     environment:
+      <<: *newrelic-environment
+      NEW_RELIC_APP_NAME: SourcePoint-AssetManagement-Worker
       DATABASE_URL: ${ASSET_MANAGEMENT_DATABASE_URL:?Set ASSET_MANAGEMENT_DATABASE_URL in .env}
       ASSET_MANAGEMENT_SSO_SECRET: ${ASSET_MANAGEMENT_SSO_SECRET:?Set ASSET_MANAGEMENT_SSO_SECRET in .env}
       ENVIRONMENT: ${ENVIRONMENT:-production}
