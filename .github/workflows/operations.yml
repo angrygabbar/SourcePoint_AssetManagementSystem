@@ -32,6 +32,16 @@ jobs:
       GHCR_USERNAME: ${{ github.actor }}
       GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: Respect planned maintenance
+        if: inputs.action != 'status'
+        shell: bash
+        run: |
+          if [[ -e "$HOME/.config/sourcepoint/operations/maintenance/assets.json" ||
+                -e "$HOME/.config/sourcepoint/operations/maintenance/docker.json" ]]; then
+            echo "::error::Asset Management is in planned maintenance. Start it from the Operations Console before changing this workload."
+            exit 1
+          fi
+
       - name: Check out deployment configuration
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
